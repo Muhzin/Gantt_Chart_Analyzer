@@ -47,23 +47,40 @@ class Task:
     predecessors: List[Tuple[str, str]] = field(default_factory=list)
 
 
+def actuals_from_timeline(
+    timeline: List[Dict[str, str]], today: Optional[date]
+) -> Tuple[Optional[date], Optional[date]]:
+    """
+    Derive actual start/end from the first and last 'X' markers in the timeline.
+    """
+    x_dates: List[date] = []
+    for entry in timeline or []:
+        status = str(entry.get("Status", "")).strip().upper()
+        if status != "X":
+            continue
+        x_dates.append(parse_date(entry.get("Date", ""), today, "Timeline.Date"))
+    if not x_dates:
+        return None, None
+    return min(x_dates), max(x_dates)
+
+
 def load_tasks(path: Path, today: Optional[date]) -> Dict[str, Task]:
     tasks: Dict[str, Task] = {}
     with path.open() as fh:
         for line in fh:
             record = json.loads(line)
             meta = record["Meta"]
+            timeline = record.get("Timeline", []) or []
+            timeline_start, timeline_end = actuals_from_timeline(timeline, today)
             task = Task(
                 task_id=record["ID"],
                 name=record["Task"],
                 plan_start=parse_date(meta.get("Plan_Start", ""), today, "Plan_Start"),
                 plan_end=parse_date(meta.get("Plan_End", ""), today, "Plan_End"),
-                actual_start=parse_date(
-                    meta.get("Actual_Start", ""), today, "Actual_Start"
-                ),
-                actual_end=parse_date(
-                    meta.get("Actual_End", ""), today, "Actual_End"
-                ),
+                actual_start=timeline_start
+                or parse_date(meta.get("Actual_Start", ""), today, "Actual_Start"),
+                actual_end=timeline_end
+                or parse_date(meta.get("Actual_End", ""), today, "Actual_End"),
                 predecessors=parse_predecessors(meta.get("Predecessors", "")),
             )
             tasks[task.task_id] = task
